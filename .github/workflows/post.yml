@@ -2,8 +2,9 @@ name: 인스타그램 게시
 
 on:
   schedule:
-    # 매일 08:53 KST (23:53 UTC). GitHub 예약 실행은 몇 분 늦게 시작되는 일이 많아 9시 전후에 올라가도록 앞당겨 둠
-    - cron: "53 23 * * *"
+    # 매일 10:07 KST(01:07 UTC)에 시작하고, 아래 '시간 흩트리기' 단계에서 0~170분을 무작위로 기다림
+    # → 실제 게시는 날마다 대략 오전 10시 ~ 오후 1시 사이 다른 시각
+    - cron: "7 1 * * *"
   workflow_dispatch:
     inputs:
       code:
@@ -27,7 +28,14 @@ concurrency:
 jobs:
   post:
     runs-on: ubuntu-latest
+    timeout-minutes: 330
     steps:
+      - name: 시간 흩트리기 (예약 실행만)
+        if: github.event_name == 'schedule'
+        run: |
+          d=$(( RANDOM % 171 ))
+          echo "오늘은 ${d}분 기다렸다가 게시"
+          sleep $(( d * 60 ))
       - uses: actions/checkout@v4
       - name: 게시
         env:
@@ -44,5 +52,5 @@ jobs:
             git config user.email "terrasse-bot@users.noreply.github.com"
             git add posted.json
             git commit -m "게시 기록: $(date -u -d '+9 hours' +%F)"
-            git push
+            git pull --rebase -q && git push
           fi

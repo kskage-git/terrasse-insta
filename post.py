@@ -13,6 +13,7 @@ schedule.json에서 오늘(한국 시간) 날짜의 게시물을 찾아 Instagra
 게시물에 "type": "story" 가 있으면 피드가 아닌 스토리로 올린다 (사진마다 스토리 1장, 캡션 없음).
 """
 import json
+import random
 import os
 import sys
 import time
@@ -61,15 +62,16 @@ def wait_ready(container_id):
 
 
 def publish(cid):
-    """게시. 인스타 쪽 처리가 덜 끝났다는 응답(2207027)이면 잠시 기다렸다 다시 시도한다."""
-    for i in range(6):
+    """게시. 인스타 쪽 처리가 덜 끝났다는 응답(2207027)이면 기다렸다가 최대 2번만 다시 시도한다."""
+    for i in range(3):
         try:
             return call("POST", f"{USER_ID}/media_publish", {"creation_id": cid})
         except SystemExit as e:
-            if "2207027" not in str(e) or i == 5:
+            if "2207027" not in str(e) or i == 2:
                 raise
-            print(f"아직 준비 중 — {20*(i+1)}초 후 다시 시도")
-            time.sleep(20 * (i + 1))
+            wait = 45 * (i + 1)
+            print(f"아직 준비 중 — {wait}초 후 다시 시도")
+            time.sleep(wait)
 
 
 def create_container(post):
@@ -105,7 +107,7 @@ def publish_story(post):
     for cid in ids:
         res = publish(cid)
         published.append(res["id"])
-        time.sleep(3)
+        time.sleep(random.randint(20, 45))
     return published
 
 
@@ -123,7 +125,25 @@ def main():
         print(f"{today}: 올릴 게시물 없음")
         return
 
+    # 하루 상한: 예약 실행에서는 피드 1개 + 스토리 1개까지만 (수동 실행 CODE 지정은 예외)
+    done_today = [v for v in posted.values() if str(v.get("at", "")).startswith(today)]
+    cap = {"story": sum(1 for v in done_today if v.get("type") == "story"),
+           "feed": sum(1 for v in done_today if v.get("type") != "story")}
+    first = True
     for post in todo:
+        kind = "story" if post.get("type") == "story" else "feed"
+        if not CODE and MODE == "post":
+            if post["code"] in posted:
+                continue
+            if cap[kind] >= 1:
+                print(f"{post['code']}: 오늘 {kind} 상한(1개) 도달 — 건너뜀 (일정에서 다른 날로 옮겨야 함)")
+                continue
+            if not first:
+                gap = random.randint(30 * 60, 80 * 60)
+                print(f"다음 게시까지 {gap // 60}분 쉬어 감")
+                time.sleep(gap)
+        first = False
+        cap[kind] += 1
         if post.get("hold") and not CODE:
             print(f"{post['code']}: 보류(정보 보완 필요) — 건너뜀")
             continue
